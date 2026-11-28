@@ -1,0 +1,30 @@
+name: backup
+on:
+  schedule:
+    - cron: "17 3 * * *"   # every day
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Snapshot data into the "backup" branch
+        run: |
+          set -e
+          D=$(date -u +%Y-%m-%d)
+          tar czf /tmp/data-$D.tar.gz --exclude=.git --exclude=.github .
+          git config user.name "apexlap-bot"; git config user.email "bot@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin backup >/dev/null 2>&1; then
+            git checkout -f backup
+          else
+            git checkout --orphan backup; git rm -rf . >/dev/null 2>&1 || true
+          fi
+          mkdir -p snapshots
+          cp /tmp/data-$D.tar.gz snapshots/
+          ls -1 snapshots | sort | head -n -30 | while read f; do git rm -f "snapshots/$f"; done || true
+          git add snapshots
+          git commit -m "backup $D" || exit 0
+          git push origin backup
